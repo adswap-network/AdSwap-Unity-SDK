@@ -120,7 +120,7 @@ namespace AdSwapNetwork
                 // Costruisci URL (Il geo è opzionale: se è null, l'SDK JS ricaverà da solo la lingua del device!)
                 string url = _baseUrl + "?pubId=" + Uri.EscapeDataString(_pubId) +
                     "&format=interstitial&category=" + Uri.EscapeDataString(category ?? "any") +
-                    "&platform=" + platform + "&hostSdk=unity-1.0.4-rc.2";
+                    "&platform=" + platform + "&hostSdk=unity-1.0.4-rc.3";
                 if (!string.IsNullOrEmpty(geo)) {
                     url += "&geo=" + Uri.EscapeDataString(geo);
                 }
@@ -135,6 +135,90 @@ namespace AdSwapNetwork
                 if (ad.Finished) throw;
                 ad.Finish();
                 Debug.LogWarning("[AdSwap SDK] WebView initialization failed.");
+            }
+        }
+
+        // =========================================================
+        // INLINE NATIVE ASSETS
+        // =========================================================
+        /// <summary>
+        /// Returns a function to close the slot. Margins follow unity-webview.
+        /// The caller supplies the visible fraction and closes the slot with its scene/UI.
+        /// </summary>
+        public static Action ShowNative(string layout, RectOffset margins, Func<float> visibleFraction,
+                                        string category = "any", Action onLoaded = null, Action onClosed = null)
+        {
+            if (string.IsNullOrEmpty(_pubId) || margins == null || visibleFraction == null ||
+                (layout != null && layout.Length > 4096) ||
+                (Application.platform != RuntimePlatform.Android && Application.platform != RuntimePlatform.IPhonePlayer))
+            {
+                onClosed?.Invoke();
+                return () => { };
+            }
+
+            var host = new GameObject("AdSwap_Native");
+            var slot = host.AddComponent<AdSwapInterstitial>();
+            slot.OnClosed = onClosed;
+            slot.StartLoadTimeout(8f);
+            try
+            {
+                var webView = host.AddComponent<WebViewObject>();
+                webView.Init(
+                    cb: message => {
+                        if (slot.Finished || message == null) return;
+                        if (message == "loaded" && !slot.Loaded)
+                        {
+                            slot.Loaded = true;
+                            slot.StartCoroutine(ReportNativeVisibility(slot, webView, visibleFraction));
+                            onLoaded?.Invoke();
+                        }
+                        else if (message.StartsWith("failed:") || message == "close") slot.Finish();
+                        else if (message.StartsWith("open:") &&
+                                 Uri.TryCreate(message.Substring(5), UriKind.Absolute, out Uri destination) &&
+                                 (destination.Scheme == "https" || destination.Scheme == "http") &&
+                                 string.IsNullOrEmpty(destination.UserInfo))
+                        {
+                            Application.OpenURL(destination.AbsoluteUri);
+                        }
+                    },
+                    err: message => { if (!slot.Loaded) slot.Finish(); },
+                    httpErr: message => { if (!slot.Loaded) slot.Finish(); },
+                    ld: loadedUrl => {
+                        if (!slot.Finished)
+                            webView.EvaluateJS(BridgeScript + ";window.AdSwapNativeHost?.sendStatus();");
+                    },
+                    enableWKWebView: true,
+                    transparent: true
+                );
+                if (!slot.Finished)
+                {
+                    string platform = Application.platform == RuntimePlatform.IPhonePlayer ? "ios" : "android";
+                    string url = _baseUrl + "?format=native_v1&pubId=" + Uri.EscapeDataString(_pubId) +
+                        "&platform=" + platform + "&category=" + Uri.EscapeDataString(category ?? "any") +
+                        "&hostSdk=unity-1.0.4-rc.3#" + Uri.EscapeDataString(layout ?? "");
+                    webView.SetMargins(margins.left, margins.top, margins.right, margins.bottom);
+                    webView.SetVisibility(true);
+                    webView.LoadURL(url);
+                }
+            }
+            catch
+            {
+                if (slot.Finished) throw;
+                slot.Finish();
+            }
+            return slot.Finish;
+        }
+
+        private static IEnumerator ReportNativeVisibility(AdSwapInterstitial slot, WebViewObject webView,
+                                                          Func<float> visibleFraction)
+        {
+            while (!slot.Finished)
+            {
+                float value = Application.isFocused ? Mathf.Clamp01(visibleFraction()) : 0f;
+                if (float.IsNaN(value)) value = 0f;
+                string fraction = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                webView.EvaluateJS("window.AdSwapSDK?.setHostVisibility(" + fraction + ");");
+                yield return new WaitForSecondsRealtime(0.25f);
             }
         }
 
