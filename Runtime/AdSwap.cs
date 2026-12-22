@@ -120,7 +120,7 @@ namespace AdSwapNetwork
                 // Costruisci URL (Il geo è opzionale: se è null, l'SDK JS ricaverà da solo la lingua del device!)
                 string url = _baseUrl + "?pubId=" + Uri.EscapeDataString(_pubId) +
                     "&format=interstitial&category=" + Uri.EscapeDataString(category ?? "any") +
-                    "&platform=" + platform + "&hostSdk=unity-1.0.4";
+                    "&platform=" + platform + "&hostSdk=unity-1.0.5";
                 if (!string.IsNullOrEmpty(geo)) {
                     url += "&geo=" + Uri.EscapeDataString(geo);
                 }
@@ -158,6 +158,7 @@ namespace AdSwapNetwork
 
             var host = new GameObject("AdSwap_Native");
             var slot = host.AddComponent<AdSwapInterstitial>();
+            bool dialogOpen = false;
             slot.OnClosed = onClosed;
             slot.StartLoadTimeout(8f);
             try
@@ -166,10 +167,17 @@ namespace AdSwapNetwork
                 webView.Init(
                     cb: message => {
                         if (slot.Finished || message == null) return;
+                        if (slot.Loaded && (message == "dialog:open" || message == "dialog:close"))
+                        {
+                            dialogOpen = message == "dialog:open";
+                            if (dialogOpen) webView.SetMargins(0, 0, 0, 0);
+                            else webView.SetMargins(margins.left, margins.top, margins.right, margins.bottom);
+                            return;
+                        }
                         if (message == "loaded" && !slot.Loaded)
                         {
                             slot.Loaded = true;
-                            slot.StartCoroutine(ReportNativeVisibility(slot, webView, visibleFraction));
+                            slot.StartCoroutine(ReportNativeVisibility(slot, webView, () => dialogOpen ? 0f : visibleFraction()));
                             onLoaded?.Invoke();
                         }
                         else if (message.StartsWith("failed:") || message == "close") slot.Finish();
@@ -185,7 +193,7 @@ namespace AdSwapNetwork
                     httpErr: message => { if (!slot.Loaded) slot.Finish(); },
                     ld: loadedUrl => {
                         if (!slot.Finished)
-                            webView.EvaluateJS(BridgeScript + ";window.AdSwapNativeHost?.sendStatus();");
+                            webView.EvaluateJS(BridgeScript + ";window.__adSwapExpandDialog=true;window.AdSwapNativeHost?.sendStatus();");
                     },
                     enableWKWebView: true,
                     transparent: true
@@ -195,7 +203,7 @@ namespace AdSwapNetwork
                     string platform = Application.platform == RuntimePlatform.IPhonePlayer ? "ios" : "android";
                     string url = _baseUrl + "?format=native_v1&pubId=" + Uri.EscapeDataString(_pubId) +
                         "&platform=" + platform + "&category=" + Uri.EscapeDataString(category ?? "any") +
-                        "&hostSdk=unity-1.0.4#" + Uri.EscapeDataString(layout ?? "");
+                        "&hostSdk=unity-1.0.5#" + Uri.EscapeDataString(layout ?? "");
                     webView.SetMargins(margins.left, margins.top, margins.right, margins.bottom);
                     webView.SetVisibility(true);
                     webView.LoadURL(url);

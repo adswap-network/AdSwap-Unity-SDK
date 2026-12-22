@@ -9,7 +9,7 @@ Official Unity Package for the **[AdSwap Network](https://adswap.dev)** cross-pr
 3. Enter:
 
    ```text
-   https://github.com/adswap-network/AdSwap-Unity-SDK.git#1.0.2
+   https://github.com/adswap-network/AdSwap-Unity-SDK.git#1.0.5
    ```
 
 ## Quick Start
@@ -64,3 +64,9 @@ AdSwap.ShowNative(layout, margins, visibleFraction)
 Pass a publisher-owned HTML template. Bind SDK-provided fields with `data-adswap-asset="title"`, `description`, `image`, or `logo`, and mark an optional button with `data-adswap-click`. The shared WebView renderer owns the Ad label, info dialog, report dialog, and destination navigation. Existing banner and interstitial entry points are unchanged. Native Assets requires the updated AdSwap hosted page and Worker.
 
 Pass a measured visible fraction and invoke the returned action to close the slot when it leaves your UI.
+
+### Native dialogs in 1.0.5
+
+With the updated AdSwap hosted page, Info and Report temporarily expand the
+WebView to the screen. The SDK reports zero visibility during the dialog and
+restores the original margins on dismissal. Requires gree/unity-webview.
